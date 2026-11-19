@@ -114,6 +114,43 @@ Returns server health stats from the Paxsenix proxy.
 
 ---
 
+## Musixmatch
+
+**File:** `musixmatch/src/main/kotlin/moe/rukamori/archivetune/musixmatch/Musixmatch.kt`
+**Object:** `Musixmatch`
+
+Direct client for `apic-appmobile.musixmatch.com`. See
+[MUSIXMATCH.md](./MUSIXMATCH.md) for the request lifecycle and format rules.
+
+### Methods
+
+#### `getLyrics(title, artist, album?, durationSeconds)`
+
+| Parameter | Type | Description |
+|---|---|---|
+| `title` | `String` | Track title |
+| `artist` | `String` | Artist name |
+| `album` | `String?` | Optional album |
+| `durationSeconds` | `Int` | Duration in seconds (`-1` to skip duration filtering) |
+
+Returns `Result<String>` — TTML when the richsync payload is genuinely
+word-synced, otherwise LRC, otherwise plain text. Matcher failures fall back
+to a ranked `track.search`.
+
+#### `getAllLyrics(title, artist, album?, durationSeconds, callback)`
+
+Searches `track.search`, selects up to 4 candidates, and invokes `callback` for
+each successful result. Candidate fetches run with concurrency 2. This method
+is not wrapped in `Result`; terminal errors are thrown after in-flight
+callbacks finish.
+
+#### `logger`
+
+Optional `(String) -> Unit` hook for operational logs. Tokens, URLs, response
+bodies, and lyrics are not logged.
+
+---
+
 ## BetterLyrics
 
 **File:** `betterlyrics/src/main/kotlin/moe/rukamori/rukamori/betterlyrics/BetterLyrics.kt`
@@ -152,18 +189,20 @@ Parses TTML XML into word-by-word timed entries. Handles CJK characters, transli
 
 ### Methods
 
-#### `getLyrics(videoId?, title?, artist?, album?, durationSeconds?)`
+Base URL: `https://unison.betterlyrics.org`. Every `/lyrics` response is wrapped as `{ success, data }`.
+
+#### `getLyrics(videoId?, title, artist, album?, durationSeconds?)`
 
 | Parameter | Type | Description |
 |---|---|---|
-| `videoId` | `String?` | YouTube video ID |
-| `title` | `String?` | Track title |
-| `artist` | `String?` | Artist name |
-| `album` | `String?` | Optional album |
-| `durationSeconds` | `Int?` | Duration in seconds |
+| `videoId` | `String?` | YouTube video ID (`GET /lyrics?v=`) |
+| `title` | `String` | Track title |
+| `artist` | `String` | Artist name; any one credited artist matches |
+| `album` | `String?` | Optional album, used to disambiguate recordings |
+| `durationSeconds` | `Int` | Duration in seconds, matched within a small tolerance; `-1` to omit |
 
-At least one of `videoId` or `(title + artist)` is required. Returns `Result<String>`.
+Tries `GET /lyrics?v=<videoId>` first, then `GET /lyrics?song=&artist=&album=&duration=`. At least one of `videoId` or `(title + artist)` is required. Hidden entries are skipped. Returns `Result<UnisonLyrics>`, which carries `lyrics`, `format`, `syncType` and `submitterName` (`submitter.displayName`) for attribution.
 
-#### `getAllLyrics(videoId?, title?, artist?, album?, durationSeconds?, callback)`
+#### `getAllLyrics(videoId?, title, artist, album?, durationSeconds?, callback)`
 
-Batch variant — searches by metadata and yields results through callback.
+Yields up to 5 distinct versions through `callback`: first `GET /lyrics/variants/<videoId>`, then the exact-match `GET /lyrics/search?song=&artist=` records.
